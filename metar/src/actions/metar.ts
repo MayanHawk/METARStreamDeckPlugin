@@ -2,7 +2,7 @@
 // npm.cmd run build
 // streamdeck.cmd restart com.kbowery.metar
 
-import streamDeck, {
+import {
     action,
     KeyDownEvent,
     KeyUpEvent,
@@ -32,7 +32,7 @@ type MetarData = {
     }>;
 };
 
-type AlertMode = "none" | "red_pulse" | "icing_pulse";
+type AlertMode = "none" | "red_pulse" | "moderate_icing_pulse" | "icing_pulse";
 
 @action({ UUID: "com.kbowery.metar.display" })
 export class MetarAction extends SingletonAction<MetarSettings> {
@@ -258,7 +258,7 @@ export class MetarAction extends SingletonAction<MetarSettings> {
 
             this.latestGusts.set(actionId, gust);
 
-            // Evaluate Icing Red Flags & Low Ceiling/Fog conditions
+            // Evaluate RTTG Icing & Operational Alert Mode
             const alertMode = this.evaluateAlertMode(rawMetar, data[0], gust);
 
             // Update Display
@@ -283,8 +283,11 @@ export class MetarAction extends SingletonAction<MetarSettings> {
         }
     }
 
+    private parseTempPart(part: string): number {
+        return part.startsWith("M") ? -Number(part.slice(1)) : Number(part);
+    }
+
     private evaluateAlertMode(rawMetar: string, data: MetarData, gust: number): AlertMode {
-        // Strip remarks (RMK ...) so historical remarks don't trigger false weather alerts
         const body = rawMetar.split(/\bRMK\b/)[0];
 
         // 1. Parse Temperature & Dewpoint (C)
@@ -293,56 +296,67 @@ export class MetarAction extends SingletonAction<MetarSettings> {
 
         const tempMatch = body.match(/(?:^|\s)(M?\d{2})\/(M?\d{2})(?:\s|$)/);
         if (tempMatch) {
-            const parsePart = (s: string) => (s.startsWith("M") ? -Number(s.slice(1)) : Number(s));
-            if (temp === undefined) temp = parsePart(tempMatch[1]);
-            if (dewp === undefined) dewp = parsePart(tempMatch[2]);
+            if (temp === undefined) temp = this.parseTempPart(tempMatch[1]);
+            if (dewp === undefined) dewp = this.parseTempPart(tempMatch[2]);
         }
 
-        const tempLe5 = temp !== undefined && temp <= 5;
-        const tempBelowZero = temp !== undefined && temp < 0;
-
-        // 2. Check Icing Red Flags (Red/Blue Pulse)
-        // A. FZRA, FZDZ, FZFG (any temp)
-        if (/(?:^|\s)(?:\+|-|VC)?(?:FZRA|FZDZ|FZFG)(?:\s|$)/.test(body)) {
+        // 2. Check Hard Aircraft Limit: Temp below -20C (-4F) -> NO-GO / Red-Blue Pulse
+        if (temp !== undefined && temp < -20) {
             return "icing_pulse";
         }
 
-        // B. FG or BR with temp <= +5C
-        if (tempLe5 && /(?:^|\s)(?:\+|-|VC)?(?:FG|BR)(?:\s|$)/.test(body)) {
+        // 3. Check Immediate NO-GO WINDOW conditions (Red-Blue Pulse)
+        // A. Freezing precip/fog (any temp) or frozen precip (PL, GS, GR, IC, SG, UP)
+        if (/(?:^|\s)(?:\+|-|VC)?(?:FZRA|FZDZ|FZFG|PL|GS|GR|IC|SG|UP)(?:\s|$)/.test(body)) {
             return "icing_pulse";
         }
 
-        // C. DZ, RA, SN, RASN, PL, UP with temp <= +5C (including intensity/descriptor prefixes)
+        // B. Moderate/heavy snow (SN, +SN), or any SN above -2C (28F)
+        const hasModOrHeavySnow = /(?:^|\s)(?:\+|)(?:SH)?SN(?:\s|$)/.test(body);
+        const hasAnySnow = /(?:^|\s)(?:\+|-|VC)?(?:SH)?SN(?:\s|$)/.test(body);
+        if (hasModOrHeavySnow || (hasAnySnow && temp !== undefined && temp > -2)) {
+            return "icing_pulse";
+        }
+
+        // C. Visible moisture (RA, DZ, FG, BR, including VC, or BKN/OVC/VV <= 005)
+        const hasVisibleMoisture = /(?:^|\s)(?:\+|-|VC)?(?:SH|TS)?(?:RA|DZ|FG|BR)(?:\s|$)/.test(body);
+        const ceilingLe500Matches = [...body.matchAll(/\b(BKN|OVC|VV)(\d{3})\b/g)];
+        const hasCeilingLe500 = ceilingLe500Matches.some(m => Number(m[2]) <= 5);
+        const anyMoistureOrLowCeiling = hasVisibleMoisture || hasCeilingLe500;
+
+        if (anyMoistureOrLowCeiling && temp !== undefined && temp <= 2) {
+            return "icing_pulse";
+        }
+
+        // 4. Check MODERATE Icing Conditions (Yellow-Blue Pulse)
+        // A. Light dry snow (-SN / -SHSN) at -2C (28F) or colder
+        const hasLightSnow = /(?:^|\s)-(?:SH)?SN(?:\s|$)/.test(body);
+        if (hasLightSnow && temp !== undefined && temp <= -2) {
+            return "moderate_icing_pulse";
+        }
+
+        // B. Visible moisture / ceiling <= 500 ft at 3C to 5C (37-41F)
+        if (anyMoistureOrLowCeiling && temp !== undefined && temp >= 3 && temp <= 5) {
+            return "moderate_icing_pulse";
+        }
+
+        // C. Near saturation (spread <= 3C / 5F) with no precip/visible moisture and temp <= 2C (36F)
         if (
-            tempLe5 &&
-            /(?:^|\s)(?:\+|-|VC)?(?:TS|SH)?(?:DZ|RA|SN|RASN|PL|UP)(?:\s|$)/.test(body)
-        ) {
-            return "icing_pulse";
-        }
-
-        // D. BKN / OVC / VV <= 005 (<= 500 ft) with temp <= +5C
-        const ceilingMatches = [...body.matchAll(/\b(BKN|OVC|VV)(\d{3})\b/g)];
-        const hasCeilingLe500 = ceilingMatches.some(m => Number(m[2]) <= 5);
-        if (tempLe5 && hasCeilingLe500) {
-            return "icing_pulse";
-        }
-
-        // E. Below freezing (Mxx) with spread <= 3C
-        if (
-            tempBelowZero &&
+            !anyMoistureOrLowCeiling &&
             temp !== undefined &&
             dewp !== undefined &&
+            temp <= 2 &&
             Math.abs(temp - dewp) <= 3
         ) {
-            return "icing_pulse";
+            return "moderate_icing_pulse";
         }
 
-        // 3. Check Standard Red Pulse Conditions (Gusts > 28 kt OR any cloud/fog < 500 ft)
+        // 5. Check Red Pulse Conditions: Wind/gusts >= 24 kt OR any cloud/fog < 500 ft
         const anyCloudMatches = [...body.matchAll(/\b(FEW|SCT|BKN|OVC|VV)(\d{3})\b/g)];
         const hasCloudUnder500 = anyCloudMatches.some(m => Number(m[2]) < 5);
         const hasFog = /(?:^|\s)(?:\+|-|VC)?(?:FG|FZFG)(?:\s|$)/.test(body);
 
-        if (gust > 28 || hasCloudUnder500 || hasFog) {
+        if (gust >= 24 || hasCloudUnder500 || hasFog) {
             return "red_pulse";
         }
 
@@ -350,7 +364,7 @@ export class MetarAction extends SingletonAction<MetarSettings> {
     }
 
     // ============================================================
-    // GUST COLOR
+    // GUST COLOR (0-16 kt Green, 17-23 kt Yellow, 24+ kt Red)
     // ============================================================
 
     private getGustColor(gust?: number): string {
@@ -387,6 +401,9 @@ export class MetarAction extends SingletonAction<MetarSettings> {
 
         if (alertMode === "icing_pulse") {
             color = pulseOn ? "#ff0000" : "#0055ff";
+            opacity = "1.0";
+        } else if (alertMode === "moderate_icing_pulse") {
+            color = pulseOn ? "#ffff00" : "#0055ff";
             opacity = "1.0";
         } else if (alertMode === "red_pulse") {
             color = "#ff0000";
