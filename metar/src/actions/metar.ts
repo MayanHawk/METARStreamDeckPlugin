@@ -1,6 +1,6 @@
-// after making changes, run these two commands
+// after making changes, run these commands in C:\StreamDeckPlugins\metar
 // npm.cmd run build
-// streamdeck.cmd restart com.kbowery.metar
+// streamdeck.cmd pack -f .\com.kbowery.metar.sdPlugin
 
 import {
     action,
@@ -171,6 +171,7 @@ export class MetarAction extends SingletonAction<MetarSettings> {
         const fresh = this.latestMetars.get(ev.action.id);
         if (fresh) {
             await this.copyToClipboard(fresh);
+            await ev.action.showOk();
         }
     }
 
@@ -227,7 +228,7 @@ export class MetarAction extends SingletonAction<MetarSettings> {
 
             const response = await fetch(url, {
                 headers: {
-                    "User-Agent": "StreamDeck-METAR-Display/1.0"
+                    "User-Agent": "StreamDeck-METAR-Display/2.2.0"
                 }
             });
 
@@ -258,7 +259,7 @@ export class MetarAction extends SingletonAction<MetarSettings> {
 
             this.latestGusts.set(actionId, gust);
 
-            // Evaluate RTTG Icing & Operational Alert Mode
+            // Evaluate Icing & Operational Alert Mode
             const alertMode = this.evaluateAlertMode(rawMetar, data[0], gust);
 
             // Update Display
@@ -300,25 +301,22 @@ export class MetarAction extends SingletonAction<MetarSettings> {
             if (dewp === undefined) dewp = this.parseTempPart(tempMatch[2]);
         }
 
-        // 2. Check Hard Aircraft Limit: Temp below -20C (-4F) -> NO-GO / Red-Blue Pulse
+        // 2. Hard temperature limit: Temp below -20C (-4F) -> Red-Blue Pulse
         if (temp !== undefined && temp < -20) {
             return "icing_pulse";
         }
 
-        // 3. Check Immediate NO-GO WINDOW conditions (Red-Blue Pulse)
-        // A. Freezing precip/fog (any temp) or frozen precip (PL, GS, GR, IC, SG, UP)
+        // 3. Immediate NO-GO WINDOW conditions (Red-Blue Pulse)
         if (/(?:^|\s)(?:\+|-|VC)?(?:FZRA|FZDZ|FZFG|PL|GS|GR|IC|SG|UP)(?:\s|$)/.test(body)) {
             return "icing_pulse";
         }
 
-        // B. Moderate/heavy snow (SN, +SN), or any SN above -2C (28F)
         const hasModOrHeavySnow = /(?:^|\s)(?:\+|)(?:SH)?SN(?:\s|$)/.test(body);
         const hasAnySnow = /(?:^|\s)(?:\+|-|VC)?(?:SH)?SN(?:\s|$)/.test(body);
         if (hasModOrHeavySnow || (hasAnySnow && temp !== undefined && temp > -2)) {
             return "icing_pulse";
         }
 
-        // C. Visible moisture (RA, DZ, FG, BR, including VC, or BKN/OVC/VV <= 005)
         const hasVisibleMoisture = /(?:^|\s)(?:\+|-|VC)?(?:SH|TS)?(?:RA|DZ|FG|BR)(?:\s|$)/.test(body);
         const ceilingLe500Matches = [...body.matchAll(/\b(BKN|OVC|VV)(\d{3})\b/g)];
         const hasCeilingLe500 = ceilingLe500Matches.some(m => Number(m[2]) <= 5);
@@ -328,19 +326,16 @@ export class MetarAction extends SingletonAction<MetarSettings> {
             return "icing_pulse";
         }
 
-        // 4. Check MODERATE Icing Conditions (Yellow-Blue Pulse)
-        // A. Light dry snow (-SN / -SHSN) at -2C (28F) or colder
+        // 4. MODERATE Icing Conditions (Yellow-Blue Pulse)
         const hasLightSnow = /(?:^|\s)-(?:SH)?SN(?:\s|$)/.test(body);
         if (hasLightSnow && temp !== undefined && temp <= -2) {
             return "moderate_icing_pulse";
         }
 
-        // B. Visible moisture / ceiling <= 500 ft at 3C to 5C (37-41F)
         if (anyMoistureOrLowCeiling && temp !== undefined && temp >= 3 && temp <= 5) {
             return "moderate_icing_pulse";
         }
 
-        // C. Near saturation (spread <= 3C / 5F) with no precip/visible moisture and temp <= 2C (36F)
         if (
             !anyMoistureOrLowCeiling &&
             temp !== undefined &&
@@ -351,7 +346,7 @@ export class MetarAction extends SingletonAction<MetarSettings> {
             return "moderate_icing_pulse";
         }
 
-        // 5. Check Red Pulse Conditions: Wind/gusts >= 24 kt OR any cloud/fog < 500 ft
+        // 5. Red Pulse Conditions: Wind/gusts >= 24 kt OR any cloud/fog < 500 ft
         const anyCloudMatches = [...body.matchAll(/\b(FEW|SCT|BKN|OVC|VV)(\d{3})\b/g)];
         const hasCloudUnder500 = anyCloudMatches.some(m => Number(m[2]) < 5);
         const hasFog = /(?:^|\s)(?:\+|-|VC)?(?:FG|FZFG)(?:\s|$)/.test(body);
@@ -520,7 +515,7 @@ export class MetarAction extends SingletonAction<MetarSettings> {
     }
 
     // ============================================================
-    // WINDOWS CLIPBOARD
+    // CROSS-PLATFORM CLIPBOARD (WINDOWS & MACOS)
     // ============================================================
 
     private async copyToClipboard(text: string): Promise<void> {
@@ -529,20 +524,34 @@ export class MetarAction extends SingletonAction<MetarSettings> {
         const { execFile } = await import("node:child_process");
 
         await new Promise<void>((resolve, reject) => {
-            const child = execFile(
-                "powershell.exe",
-                [
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    "$input | Set-Clipboard"
-                ],
-                { windowsHide: true },
-                error => {
+            let child;
+
+            if (process.platform === "darwin") {
+                child = execFile("/usr/bin/pbcopy", [], error => {
                     if (error) reject(error);
                     else resolve();
-                }
-            );
+                });
+            } else if (process.platform === "win32") {
+                child = execFile(
+                    "powershell.exe",
+                    [
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-Command",
+                        "$input | Set-Clipboard"
+                    ],
+                    { windowsHide: true },
+                    error => {
+                        if (error) reject(error);
+                        else resolve();
+                    }
+                );
+            } else {
+                reject(new Error(`Unsupported platform for clipboard: ${process.platform}`));
+                return;
+            }
+
+            child.stdin?.on("error", reject);
             child.stdin?.end(text);
         });
     }

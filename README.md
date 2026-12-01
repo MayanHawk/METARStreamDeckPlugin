@@ -4,20 +4,18 @@ A Stream Deck plugin that displays current aviation METAR weather information fo
 
 ## Summary of Latest Update
 
-This release refines the plugin's weather evaluation and visual alert logic to align with updated operational flight limits and icing thresholds. Rather than treating all winter moisture or ceiling alerts identically, the plugin now separates severe no-go icing and hard cold-weather limits from moderate icing conditions, while bringing wind/gust alerts in line with the 24 kt threshold.
+Version 2.2.0 adds native macOS clipboard support via `/usr/bin/pbcopy` alongside the existing Windows PowerShell clipboard path, allowing both short-press and long-press copy actions to work seamlessly on macOS and Windows while preserving all weather display formatting, refresh intervals, and alert states.
 
 ## Features
 
 - **Customizable ICAO & Timings:** Configure a different ICAO station, adjust the long-press duration via a slider, and set custom auto-refresh intervals (in minutes) directly from the Stream Deck Property Inspector.
-- **Short & Long Press Actions:**
-  - Short press copies the latest raw METAR to the Windows clipboard.
-  - Long press forces a fresh METAR update, updates the display, and copies it to the clipboard.
+- **Cross-Platform Clipboard Support:** Short press copies the latest raw METAR to the clipboard, and long press forces a fresh METAR update, updates the display, and copies it to the clipboard on both Windows (`Set-Clipboard`) and macOS (`pbcopy`).
 - **Wind & Environmental Display:** Wind direction, speed, gusts, standard visibility, significant weather, and cloud layers are clearly formatted across four lines.
 - **Dynamic Visual Alert States:** Key backgrounds change dynamically based on wind and hazard conditions:
   - **Green:** 0–16 kt gust
   - **Yellow:** 17–23 kt gust
   - **Pulsing Red:** Winds or gusts at or above 24 kt, or any cloud/fog below 500 ft
-  - **Pulsing Red & Blue:** No-go icing conditions or hard cold-weather limit ($\lt -20^\circ\text{C}$)
+  - **Pulsing Red & Blue:** No-go icing conditions or hard cold-weather limit ($< -20^\circ\text{C}$)
   - **Pulsing Yellow & Blue:** Moderate icing risk conditions
 
 ## Icing & Operational Alert Logic
@@ -68,14 +66,60 @@ KAVP
 
 The key will display information from Wilkes-Barre/Scranton International Airport, updating according to your configured schedule.
 
+## Using the Key
+
+### Short Press
+
+A short press copies the most recently retrieved raw METAR to the clipboard.
+
+### Long Press
+
+Hold the key for the configured long-press duration (default 1100 ms).
+
+The plugin will:
+
+1. Show the refresh indicator.
+2. Retrieve a fresh METAR.
+3. Update the key display.
+4. Copy the newly retrieved raw METAR to the clipboard.
+
+## Display Format
+
+The key uses four lines:
+
+```text
+KAVP
+330° 20G27
+3/4SM
++TSRA
+```
+
+The fourth line prioritizes significant weather. If no significant weather is present, it displays `CLR` when applicable or the lowest reported cloud layer.
+
+For calm winds:
+
+```text
+KAVP
+CALM
+10SM
+CLR
+```
+
 ## Changelog
 
+### v2.2.0
+
+- Added native macOS clipboard support using `/usr/bin/pbcopy` via `process.platform === "darwin"` while preserving Windows `Set-Clipboard` support (`win32`).
+- Kept short-press and long-press copy behavior, confirmation checkmarks, display formatting, and alert logic consistent across platforms.
+
 ### v2.1.0
+
 - Updated wind/gust red pulse threshold from $> 28\text{ kt}$ to $\ge 24\text{ kt}$ and removed the separate static 24–28 kt red state.
 - Added alternating yellow/blue pulse (`moderate_icing_pulse`) for moderate icing conditions (`-SN` at $\le -2^\circ\text{C}$, moisture/low ceiling at $+3^\circ\text{C}$ to $+5^\circ\text{C}$, and near-saturation spread $\le 3^\circ\text{C}$ at $\le +2^\circ\text{C}$).
 - Refined no-go red/blue pulse (`icing_pulse`) criteria to cover temperatures below $-20^\circ\text{C}$, freezing/frozen precipitation codes, snow severity/temperature cutoffs, and visible moisture/ceilings $\le 005$ at $\le +2^\circ\text{C}$.
 
 ### v2.0.0
+
 - Added Property Inspector controls for customizable long-press duration (`longPressMs` slider) and METAR refresh interval (`refreshMinutes` text input).
 - Introduced alternating red/blue icing alert pulsing and flashing red low-ceiling/fog and high-gust alerts.
 - Improved wind parsing (`\d{1,3}`, `VRB`, `CALM`), negative temperature parsing (`M` prefix), safe cloud layer mapping, and remarks (`RMK`) isolation.
@@ -86,7 +130,7 @@ METAR data is retrieved from the U.S. Federal Aviation Administration Aviation W
 
 ## Requirements
 
-- Windows 10 or later
+- Windows 10 or later or macOS with Stream Deck software
 - Stream Deck software 7.1 or later
 - Stream Deck hardware
 - Internet connection for METAR updates
@@ -97,7 +141,7 @@ The plugin displays aviation weather information based on the latest METAR retri
 
 ## Version
 
-**2.1.0**
+**2.2.0**
 
 ## Author
 
