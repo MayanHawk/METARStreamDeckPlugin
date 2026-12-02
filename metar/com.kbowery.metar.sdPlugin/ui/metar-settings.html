@@ -1,85 +1,58 @@
 ﻿<!DOCTYPE html>
 <html>
 <head>
-    <meta charset="utf-8">
-    <title>METAR Settings</title>
-
+    <meta charset="utf-8" />
+    <title>METAR Display Settings</title>
     <script src="https://sdpi-components.dev/releases/v4/sdpi-components.js"></script>
-
-    <style>
-        body {
-            font-family: system-ui, sans-serif;
-            padding: 12px;
-            color: #d8d8d8;
-            background: #2d2d2d;
-        }
-
-        .hint {
-            margin-top: 4px;
-            margin-bottom: 12px;
-            font-size: 12px;
-            color: #999;
-        }
-    </style>
 </head>
-
 <body>
-
     <sdpi-item label="ICAO Station">
-        <sdpi-textfield
-            id="icao"
-            setting="icao"
-            maxlength="4"
-            placeholder="KAVP">
-        </sdpi-textfield>
+        <sdpi-textfield setting="icao" placeholder="e.g. KAVP or PASX"></sdpi-textfield>
     </sdpi-item>
 
-    <div class="hint">
-        Enter a 4-character ICAO airport/station code.
-    </div>
+    <sdpi-item label="Refresh (Min)">
+        <sdpi-textfield setting="refreshMinutes" placeholder="5"></sdpi-textfield>
+    </sdpi-item>
 
     <sdpi-item label="Long Press (ms)">
-        <sdpi-range
-            setting="longPressMs"
-            min="500"
-            max="3000"
-            step="100"
-            default="1100"
-            showlabels>
-            <span slot="min">500</span>
-            <span slot="max">3000</span>
-        </sdpi-range>
+        <sdpi-range setting="longPressMs" min="200" max="3000" step="100" value="1100"></sdpi-range>
     </sdpi-item>
 
-    <sdpi-item label="Refresh (min)">
-        <sdpi-textfield
-            id="refreshMinutes"
-            setting="refreshMinutes"
-            placeholder="5"
-            default="5">
-        </sdpi-textfield>
+    <sdpi-item label="Wind Speed Unit">
+        <sdpi-select setting="windUnit" value="KT">
+            <option value="KT">KT (Default)</option>
+            <option value="MPH">MPH (Rounded Up)</option>
+        </sdpi-select>
     </sdpi-item>
 
-    <div class="hint">
-        Auto-refresh interval in minutes (minimum 1).
-    </div>
+    <sdpi-item label="Wind Direction">
+        <sdpi-select setting="windDirFormat" value="DEG">
+            <option value="DEG">Degrees ###° (Default)</option>
+            <option value="CARDINAL">Cardinal 45° Sectors</option>
+        </sdpi-select>
+    </sdpi-item>
+
+    <sdpi-item label="Show Temperature">
+        <sdpi-checkbox setting="showTemp"></sdpi-checkbox>
+    </sdpi-item>
+
+    <sdpi-item label="Temp Unit">
+        <sdpi-select setting="tempUnit" value="C">
+            <option value="C">°C (Default)</option>
+            <option value="F">°F</option>
+        </sdpi-select>
+    </sdpi-item>
+
+    <sdpi-item label="">
+        <sdpi-button id="reset-btn">Reset to Defaults</sdpi-button>
+    </sdpi-item>
 
     <script>
-        const icao = document.getElementById("icao");
-
-        icao.addEventListener("input", () => {
-            icao.value = icao.value
-                .toUpperCase()
-                .replace(/[^A-Z0-9]/g, "")
-                .substring(0, 4);
-        });
-
-        const refreshMinutes = document.getElementById("refreshMinutes");
-
-        refreshMinutes.addEventListener("input", () => {
-            refreshMinutes.value = refreshMinutes.value.replace(/[^0-9]/g, "");
+        document.getElementById("reset-btn")?.addEventListener("click", () => {
+            window.SDPIComponents?.streamDeckClient?.sendToPlugin?.({
+                event: "resetToDefaults"
+            });
         });
     </script>
-
 </body>
 </html>

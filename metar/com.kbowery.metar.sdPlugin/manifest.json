@@ -1,6 +1,6 @@
 {
     "Name": "METAR Display",
-    "Version": "2.2.0.0",
+    "Version": "3.0.0.0",
     "Author": "kBowery",
     "Description": "Displays current aviation METAR weather and copies raw METAR reports to the clipboard.",
     "Category": "METAR Display",
